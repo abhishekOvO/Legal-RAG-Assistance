@@ -6,14 +6,9 @@ from typing import Dict, List, Optional, Tuple
 
 from langchain_core.documents import Document
 from langchain_community.vectorstores import FAISS
-
-try:
-    from langchain_huggingface import HuggingFaceEmbeddings
-except ImportError:
-    from langchain_community.embeddings import HuggingFaceEmbeddings
+from langchain_community.embeddings.fastembed import FastEmbedEmbeddings
 
 from backend.config import (
-    EMBED_MODEL,
     INDEX_DIR,
     MANIFEST_PATH,
     UPLOADS_DIR,
@@ -23,13 +18,11 @@ from backend.document_loader import load_and_split_pdf
 _embeddings_instance = None
 
 def get_embeddings():
-    """Returns singleton instance of HuggingFaceEmbeddings (all-MiniLM-L6-v2)."""
+    """Returns singleton ultra-lightweight FastEmbedEmbeddings (ONNX runtime, ~50MB RAM)."""
     global _embeddings_instance
     if _embeddings_instance is None:
-        _embeddings_instance = HuggingFaceEmbeddings(
-            model_name=EMBED_MODEL,
-            model_kwargs={'device': 'cpu'},
-            encode_kwargs={'normalize_embeddings': True}
+        _embeddings_instance = FastEmbedEmbeddings(
+            model_name="BAAI/bge-small-en-v1.5"
         )
     return _embeddings_instance
 
