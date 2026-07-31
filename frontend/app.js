@@ -20,6 +20,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const closeErrorBtn = document.getElementById("close-error-btn");
 
   let chatHistory = [];
+  let userMessageCount = 0;
 
   // ----------------------------------------------------
   // 1. Theme Management (Light / Dark)
@@ -39,7 +40,8 @@ document.addEventListener("DOMContentLoaded", () => {
     localStorage.setItem("legal_rag_theme", theme);
   }
 
-  themeToggleBtn.addEventListener("click", () => {
+  themeToggleBtn.addEventListener("click", (e) => {
+    e.preventDefault();
     const currentTheme = html.getAttribute("data-theme");
     const newTheme = currentTheme === "dark" ? "light" : "dark";
     setTheme(newTheme);
@@ -49,10 +51,16 @@ document.addEventListener("DOMContentLoaded", () => {
   // 2. Sidebar & Mobile Toggle
   // ----------------------------------------------------
   if (toggleSidebarBtn) {
-    toggleSidebarBtn.addEventListener("click", () => sidebar.classList.toggle("open"));
+    toggleSidebarBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      sidebar.classList.toggle("open");
+    });
   }
   if (closeSidebarBtn) {
-    closeSidebarBtn.addEventListener("click", () => sidebar.classList.remove("open"));
+    closeSidebarBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      sidebar.classList.remove("open");
+    });
   }
 
   // ----------------------------------------------------
@@ -67,7 +75,10 @@ document.addEventListener("DOMContentLoaded", () => {
     errorBanner.classList.add("hidden");
   }
 
-  closeErrorBtn.addEventListener("click", hideError);
+  closeErrorBtn.addEventListener("click", (e) => {
+    e.preventDefault();
+    hideError();
+  });
 
   // ----------------------------------------------------
   // 4. File Upload (Drag & Drop + File Input)
@@ -156,7 +167,6 @@ document.addEventListener("DOMContentLoaded", () => {
       const data = await response.json();
       renderDocumentList(data.documents || [], data.total_chunks || 0);
     } catch (err) {
-      // Retrying silently if server is waking up from sleep on Render
       if (retryCount < 2) {
         setTimeout(() => fetchDocuments(retryCount + 1), 3000);
       }
@@ -180,7 +190,7 @@ document.addEventListener("DOMContentLoaded", () => {
           <span class="doc-name" title="${escapeHtml(doc.filename)}">${escapeHtml(doc.filename)}</span>
           <span class="doc-meta">${doc.chunks_indexed} chunk(s)</span>
         </div>
-        <button class="delete-btn" data-filename="${escapeHtml(doc.filename)}" title="Remove document">✕</button>
+        <button type="button" class="delete-btn" data-filename="${escapeHtml(doc.filename)}" title="Remove document">✕</button>
       `;
 
       item.querySelector(".delete-btn").addEventListener("click", (e) => {
@@ -213,7 +223,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // ----------------------------------------------------
-  // 6. Chat Interaction & Sources Rendering
+  // 6. Direct Question Submission (No page reloads)
   // ----------------------------------------------------
   userInput.addEventListener("input", () => {
     userInput.style.height = "auto";
@@ -223,35 +233,51 @@ document.addEventListener("DOMContentLoaded", () => {
   userInput.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      chatForm.dispatchEvent(new Event("submit"));
+      const questionText = userInput.value.trim();
+      if (questionText) {
+        userInput.value = "";
+        userInput.style.height = "auto";
+        submitQuestion(questionText);
+      }
     }
   });
 
+  chatForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const questionText = userInput.value.trim();
+    if (questionText) {
+      userInput.value = "";
+      userInput.style.height = "auto";
+      submitQuestion(questionText);
+    }
+  });
+
+  // Attach click listeners to sample query chips
   document.querySelectorAll(".sample-chip").forEach(chip => {
-    chip.addEventListener("click", () => {
-      userInput.value = chip.textContent.replace(/^"|"$/g, "");
-      userInput.dispatchEvent(new Event("input"));
-      chatForm.dispatchEvent(new Event("submit"));
+    chip.setAttribute("type", "button");
+    chip.addEventListener("click", (e) => {
+      e.preventDefault();
+      const questionText = chip.textContent.replace(/^"|"$/g, "").trim();
+      if (questionText) {
+        submitQuestion(questionText);
+      }
     });
   });
 
-  chatForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const question = userInput.value.trim();
-    if (!question) return;
-
+  async function submitQuestion(question) {
     hideError();
 
-    userInput.value = "";
-    userInput.style.height = "auto";
-
+    // Hide empty state placeholder on first submitted question
     if (emptyState && !emptyState.classList.contains("hidden")) {
       emptyState.classList.add("hidden");
     }
 
+    // Append User Message to Chat Stream
     appendMessage("user", question);
     chatHistory.push({ role: "user", content: question });
+    userMessageCount++;
 
+    // Show Thinking Indicator
     const thinkingRow = showThinkingIndicator();
 
     try {
@@ -276,12 +302,19 @@ document.addEventListener("DOMContentLoaded", () => {
       chatHistory.push({ role: "assistant", content: data.answer });
     } catch (err) {
       thinkingRow.remove();
+
       const msg = err.name === "TypeError" && err.message.includes("fetch")
-        ? "Network Error: Server is waking up or unreachable. Please wait 10-20 seconds for Render web service to resume and try again."
-        : (err.message || "An unexpected error occurred.");
+        ? "Network Error: Server is waking up on Render (takes ~30s on cold start). Please wait a moment and click send again."
+        : (err.message || "An unexpected error occurred while processing your request.");
+
       showError(msg);
+
+      // If network/server error occurred and no messages remain, restore empty state
+      if (userMessageCount === 1 && emptyState) {
+        // Leave message visible so user sees their query, but error banner indicates issue
+      }
     }
-  });
+  }
 
   function appendMessage(role, text, sources = []) {
     const row = document.createElement("div");
@@ -291,6 +324,7 @@ document.addEventListener("DOMContentLoaded", () => {
     bubble.className = "message-bubble";
     bubble.innerHTML = formatMessageText(text);
 
+    // Render sources & citations block for assistant responses
     if (role === "assistant" && sources.length > 0) {
       const sourcesContainer = document.createElement("div");
       sourcesContainer.className = "sources-container";
@@ -308,10 +342,11 @@ document.addEventListener("DOMContentLoaded", () => {
       sources.forEach((src, idx) => {
         const chip = document.createElement("button");
         chip.className = "source-chip";
-        chip.textContent = `[${escapeHtml(src.filename)} · p.${src.page}]`;
         chip.setAttribute("type", "button");
+        chip.textContent = `[${escapeHtml(src.filename)} · p.${src.page}]`;
 
-        chip.addEventListener("click", () => {
+        chip.addEventListener("click", (e) => {
+          e.preventDefault();
           if (snippetBox.dataset.activeIdx === String(idx) && snippetBox.classList.contains("active")) {
             snippetBox.classList.remove("active");
             snippetBox.dataset.activeIdx = "";
