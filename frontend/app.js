@@ -136,7 +136,10 @@ document.addEventListener("DOMContentLoaded", () => {
       fetchDocuments();
     } catch (err) {
       uploadStatus.classList.add("hidden");
-      showError(err.message || "Error uploading documents.");
+      const msg = err.name === "TypeError" && err.message.includes("fetch")
+        ? "Network error: Server may be starting up on Render (takes ~30s on cold start). Please wait a moment and try again."
+        : (err.message || "Error uploading documents.");
+      showError(msg);
     } finally {
       fileInput.value = "";
     }
@@ -145,7 +148,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // ----------------------------------------------------
   // 5. Indexed Documents List
   // ----------------------------------------------------
-  async function fetchDocuments() {
+  async function fetchDocuments(retryCount = 0) {
     try {
       const response = await fetch("/api/documents");
       if (!response.ok) return;
@@ -153,7 +156,10 @@ document.addEventListener("DOMContentLoaded", () => {
       const data = await response.json();
       renderDocumentList(data.documents || [], data.total_chunks || 0);
     } catch (err) {
-      console.error("Failed to fetch documents:", err);
+      // Retrying silently if server is waking up from sleep on Render
+      if (retryCount < 2) {
+        setTimeout(() => fetchDocuments(retryCount + 1), 3000);
+      }
     }
   }
 
@@ -209,7 +215,6 @@ document.addEventListener("DOMContentLoaded", () => {
   // ----------------------------------------------------
   // 6. Chat Interaction & Sources Rendering
   // ----------------------------------------------------
-  // Auto-resize textarea
   userInput.addEventListener("input", () => {
     userInput.style.height = "auto";
     userInput.style.height = Math.min(userInput.scrollHeight, 140) + "px";
@@ -222,7 +227,6 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  // Sample Query Chips
   document.querySelectorAll(".sample-chip").forEach(chip => {
     chip.addEventListener("click", () => {
       userInput.value = chip.textContent.replace(/^"|"$/g, "");
@@ -238,20 +242,16 @@ document.addEventListener("DOMContentLoaded", () => {
 
     hideError();
 
-    // Clear input & reset height
     userInput.value = "";
     userInput.style.height = "auto";
 
-    // Remove empty state on first message
     if (emptyState && !emptyState.classList.contains("hidden")) {
       emptyState.classList.add("hidden");
     }
 
-    // Append User Message
     appendMessage("user", question);
     chatHistory.push({ role: "user", content: question });
 
-    // Show Thinking Indicator
     const thinkingRow = showThinkingIndicator();
 
     try {
@@ -276,7 +276,10 @@ document.addEventListener("DOMContentLoaded", () => {
       chatHistory.push({ role: "assistant", content: data.answer });
     } catch (err) {
       thinkingRow.remove();
-      showError(err.message || "An unexpected error occurred.");
+      const msg = err.name === "TypeError" && err.message.includes("fetch")
+        ? "Network Error: Server is waking up or unreachable. Please wait 10-20 seconds for Render web service to resume and try again."
+        : (err.message || "An unexpected error occurred.");
+      showError(msg);
     }
   });
 
@@ -288,7 +291,6 @@ document.addEventListener("DOMContentLoaded", () => {
     bubble.className = "message-bubble";
     bubble.innerHTML = formatMessageText(text);
 
-    // Append Sources section if present
     if (role === "assistant" && sources.length > 0) {
       const sourcesContainer = document.createElement("div");
       sourcesContainer.className = "sources-container";
@@ -363,7 +365,6 @@ document.addEventListener("DOMContentLoaded", () => {
       .replace(/'/g, "&#039;");
   }
 
-  // Initialize Theme and Documents
   initTheme();
   fetchDocuments();
 });
