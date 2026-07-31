@@ -20,7 +20,6 @@ document.addEventListener("DOMContentLoaded", () => {
   const closeErrorBtn = document.getElementById("close-error-btn");
 
   let chatHistory = [];
-  let userMessageCount = 0;
 
   // ----------------------------------------------------
   // 1. Theme Management (Light / Dark)
@@ -40,12 +39,14 @@ document.addEventListener("DOMContentLoaded", () => {
     localStorage.setItem("legal_rag_theme", theme);
   }
 
-  themeToggleBtn.addEventListener("click", (e) => {
-    e.preventDefault();
-    const currentTheme = html.getAttribute("data-theme");
-    const newTheme = currentTheme === "dark" ? "light" : "dark";
-    setTheme(newTheme);
-  });
+  if (themeToggleBtn) {
+    themeToggleBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      const currentTheme = html.getAttribute("data-theme");
+      const newTheme = currentTheme === "dark" ? "light" : "dark";
+      setTheme(newTheme);
+    });
+  }
 
   // ----------------------------------------------------
   // 2. Sidebar & Mobile Toggle
@@ -75,10 +76,12 @@ document.addEventListener("DOMContentLoaded", () => {
     errorBanner.classList.add("hidden");
   }
 
-  closeErrorBtn.addEventListener("click", (e) => {
-    e.preventDefault();
-    hideError();
-  });
+  if (closeErrorBtn) {
+    closeErrorBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      hideError();
+    });
+  }
 
   // ----------------------------------------------------
   // 4. File Upload (Drag & Drop + File Input)
@@ -143,7 +146,6 @@ document.addEventListener("DOMContentLoaded", () => {
       uploadStatus.textContent = `Successfully indexed files!`;
       setTimeout(() => uploadStatus.classList.add("hidden"), 3000);
 
-      // Refresh documents list
       fetchDocuments();
     } catch (err) {
       uploadStatus.classList.add("hidden");
@@ -194,6 +196,7 @@ document.addEventListener("DOMContentLoaded", () => {
       `;
 
       item.querySelector(".delete-btn").addEventListener("click", (e) => {
+        e.preventDefault();
         e.stopPropagation();
         deleteDocument(doc.filename);
       });
@@ -223,36 +226,44 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // ----------------------------------------------------
-  // 6. Direct Question Submission (No page reloads)
+  // 6. Direct Question Submission Handlers (Bulletproof, No Form Relocations)
   // ----------------------------------------------------
-  userInput.addEventListener("input", () => {
-    userInput.style.height = "auto";
-    userInput.style.height = Math.min(userInput.scrollHeight, 140) + "px";
-  });
-
-  userInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+  if (chatForm) {
+    chatForm.addEventListener("submit", (e) => {
       e.preventDefault();
-      const questionText = userInput.value.trim();
-      if (questionText) {
-        userInput.value = "";
-        userInput.style.height = "auto";
-        submitQuestion(questionText);
-      }
-    }
-  });
+      return false;
+    });
+  }
 
-  chatForm.addEventListener("submit", (e) => {
-    e.preventDefault();
+  function handleSendClick(e) {
+    if (e) e.preventDefault();
     const questionText = userInput.value.trim();
     if (questionText) {
       userInput.value = "";
       userInput.style.height = "auto";
       submitQuestion(questionText);
     }
-  });
+  }
 
-  // Attach click listeners to sample query chips
+  if (sendBtn) {
+    sendBtn.addEventListener("click", handleSendClick);
+  }
+
+  if (userInput) {
+    userInput.addEventListener("input", () => {
+      userInput.style.height = "auto";
+      userInput.style.height = Math.min(userInput.scrollHeight, 140) + "px";
+    });
+
+    userInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        handleSendClick(e);
+      }
+    });
+  }
+
+  // Sample Query Chips Listeners
   document.querySelectorAll(".sample-chip").forEach(chip => {
     chip.setAttribute("type", "button");
     chip.addEventListener("click", (e) => {
@@ -267,15 +278,14 @@ document.addEventListener("DOMContentLoaded", () => {
   async function submitQuestion(question) {
     hideError();
 
-    // Hide empty state placeholder on first submitted question
+    // Hide empty state on query submission
     if (emptyState && !emptyState.classList.contains("hidden")) {
       emptyState.classList.add("hidden");
     }
 
-    // Append User Message to Chat Stream
+    // Append User Message Bubble
     appendMessage("user", question);
     chatHistory.push({ role: "user", content: question });
-    userMessageCount++;
 
     // Show Thinking Indicator
     const thinkingRow = showThinkingIndicator();
@@ -304,15 +314,10 @@ document.addEventListener("DOMContentLoaded", () => {
       thinkingRow.remove();
 
       const msg = err.name === "TypeError" && err.message.includes("fetch")
-        ? "Network Error: Server is waking up on Render (takes ~30s on cold start). Please wait a moment and click send again."
+        ? "Network Error: Server is starting up on Render (takes ~30s on cold start). Please wait a moment and try sending again."
         : (err.message || "An unexpected error occurred while processing your request.");
 
       showError(msg);
-
-      // If network/server error occurred and no messages remain, restore empty state
-      if (userMessageCount === 1 && emptyState) {
-        // Leave message visible so user sees their query, but error banner indicates issue
-      }
     }
   }
 
@@ -324,7 +329,6 @@ document.addEventListener("DOMContentLoaded", () => {
     bubble.className = "message-bubble";
     bubble.innerHTML = formatMessageText(text);
 
-    // Render sources & citations block for assistant responses
     if (role === "assistant" && sources.length > 0) {
       const sourcesContainer = document.createElement("div");
       sourcesContainer.className = "sources-container";
